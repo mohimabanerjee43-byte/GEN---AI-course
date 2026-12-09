@@ -1,0 +1,54 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+
+# Virtual environments
+venv/
+.venv/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Testing and caches
+.pytest_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Editor files
+.vscode/
+.idea/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+
+# Downloaded machine learning models
+models/
+
+# Generated vector databases
+faiss_index/
+storage/faiss_index/
+storage/rag_index/
+
+# Generated document versions
+src/storage/knowledge_base/document_versions/
+
+# Backup files
+*.backup
+
+# Temporary test files
+empty_test.png
+invalid_test.png
+
+# Runtime uploads and generated RAG data
+storage/uploads/
+storage/rag_documents/
+storage/faiss_index/
+storage/rag_index/
+
+# Temporary API test script
+test_gemini.py

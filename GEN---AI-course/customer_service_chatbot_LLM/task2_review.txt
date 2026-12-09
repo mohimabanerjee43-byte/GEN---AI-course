@@ -1,0 +1,1048 @@
+
+
+========== background_queue.py ==========
+
+from concurrent.futures import ThreadPoolExecutor
+from threading import Lock
+from uuid import uuid4
+
+
+class BackgroundQueue:
+    """
+    A lightweight in-memory queue for background processing.
+
+    Note: Jobs and their results are lost if the application stops.
+    Use a persistent queue for production deployments.
+    """
+
+    def __init__(self, max_workers=2):
+        self.executor = ThreadPoolExecutor(max_workers=max_workers)
+        self.jobs = {}
+        self.lock = Lock()
+
+    def submit(self, function, *args, **kwargs):
+        """Submit a task and return its job ID."""
+
+        job_id = str(uuid4())
+
+        with self.lock:
+            self.jobs[job_id] = {
+                "status": "queued",
+                "result": None,
+                "error": None,
+                "notification": None,
+            }
+
+        future = self.executor.submit(
+            self._run_job,
+            job_id,
+            function,
+            args,
+            kwargs,
+        )
+
+        with self.lock:
+            self.jobs[job_id]["future"] = future
+
+        return job_id
+
+    def _run_job(self, job_id, function, args, kwargs):
+        """Execute a job and record its outcome."""
+
+        with self.lock:
+            self.jobs[job_id]["status"] = "processing"
+
+        try:
+            result = function(*args, **kwargs)
+
+            with self.lock:
+                self.jobs[job_id]["result"] = result
+                self.jobs[job_id]["status"] = "completed"
+                self.jobs[job_id]["notification"] = (
+                    "Processing completed."
+                )
+
+        except Exception as exc:
+            with self.lock:
+                self.jobs[job_id]["status"] = "failed"
+                self.jobs[job_id]["error"] = type(exc).__name__
+                self.jobs[job_id]["notification"] = (
+                    "Processing failed. Please try again."
+                )
+
+    def get_status(self, job_id):
+        """Return the status of a job without exposing internal objects."""
+
+        with self.lock:
+            job = self.jobs.get(job_id)
+
+            if job is None:
+                return {
+                    "job_id": job_id,
+                    "status": "not_found",
+                }
+
+            return {
+                "job_id": job_id,
+                "status": job["status"],
+                "result": job["result"],
+                "error": job["error"],
+                "notification": job["notification"],
+            }
+
+    def shutdown(self, wait=True):
+        """Shut down the background worker pool."""
+
+        self.executor.shutdown(wait=wait)
+
+
+========== evidence_extractor.py ==========
+
+import re
+from datetime import datetime
+
+
+
+ERROR_KEYWORDS = re.compile(
+    r"\b("
+    r"error|failed|failure|declined|unable to|"
+    r"not working|invalid|issue|delayed|missing|"
+    r"damaged|broken|cancelled|canceled|"
+    r"not received|undelivered|"
+    r"has not arrived|have not arrived|"
+    r"hasn't arrived|haven't arrived|"
+    r"never arrived|not arrived|"
+    r"has not been delivered|have not been delivered|"
+    r"hasn't been delivered|haven't been delivered|"
+    r"not delivered|"
+    r"has not been received|have not been received|"
+    r"hasn't been received|haven't been received|"
+    r"not received|"
+    r"has not shipped|have not shipped|"
+    r"hasn't shipped|haven't shipped"
+    r")\b",
+    flags=re.IGNORECASE,
+)
+
+PRODUCT_PATTERNS = [
+    re.compile(
+        r"\bproduct\s*(?:name)?\s*[:=]\s*"
+        r"([A-Za-z0-9][A-Za-z0-9 '\-]{0,79})",
+        flags=re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bitem\s*(?:name)?\s*[:=]\s*"
+        r"([A-Za-z0-9][A-Za-z0-9 '\-]{0,79})",
+        flags=re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bpurchased\s+"
+        r"([A-Za-z0-9][A-Za-z0-9 '\-]{0,79})",
+        flags=re.IGNORECASE,
+    ),
+]
+PRODUCT_PATTERNS = [
+    re.compile(
+        r"\bproduct\s*(?:name)?\s*[:=]\s*"
+        r"([A-Za-z0-9][A-Za-z0-9 '\-]{0,79})",
+        flags=re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bitem\s*(?:name)?\s*[:=]\s*"
+        r"([A-Za-z0-9][A-Za-z0-9 '\-]{0,79})",
+        flags=re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bpurchased\s+"
+        r"([A-Za-z0-9][A-Za-z0-9 '\-]{0,79})",
+        flags=re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bfor\s+(?:a|an)\s+"
+        r"([A-Za-z0-9][A-Za-z0-9 '\-]{0,79}?)"
+        r"(?=\s+\b(?:on|for|costing|priced)\b|[.,;!?]|$)",
+        flags=re.IGNORECASE,
+    ),
+    re.compile(
+        r"\b(?:ordered|bought)\s+(?:a|an)\s+"
+        r"([A-Za-z0-9][A-Za-z0-9 '\-]{0,79}?)"
+        r"(?=\s+\b(?:on|for|costing|priced)\b|[.,;!?]|$)",
+        flags=re.IGNORECASE,
+    ),
+]
+
+DATE_PATTERN = re.compile(
+    r"\b\d{4}-\d{1,2}-\d{1,2}\b"
+    r"|\b\d{1,2}[/-]\d{1,2}[/-]\d{2,4}\b"
+)
+
+AMOUNT_PATTERN = re.compile(
+    r"(?<!\w)(?:USD|EUR|GBP|INR|[$€£₹])\s?"
+    r"\d[\d,]*(?:\.\d{1,2})?",
+    flags=re.IGNORECASE,
+)
+
+ORDER_PATTERN = re.compile(
+    r"\b(?:ORD|ORDER)[-_]?\d{4,}\b",
+    flags=re.IGNORECASE,
+)
+
+
+def _unique(values):
+    """Remove duplicates while preserving original order."""
+    result = []
+    seen = set()
+
+    for value in values:
+        normalized = value.casefold()
+
+        if normalized not in seen:
+            seen.add(normalized)
+            result.append(value)
+
+    return result
+
+
+def _extract_dates(text):
+    """Return date-like values that match supported date formats."""
+    valid_dates = []
+
+    formats = (
+        "%Y-%m-%d",
+        "%Y-%m-%d",  # Also handles zero-padded ISO dates.
+        "%d/%m/%Y",
+        "%m/%d/%Y",
+        "%d-%m-%Y",
+        "%m-%d-%Y",
+        "%d/%m/%y",
+        "%m/%d/%y",
+    )
+
+    for value in DATE_PATTERN.findall(text):
+        for date_format in formats:
+            try:
+                datetime.strptime(value, date_format)
+                valid_dates.append(value)
+                break
+            except ValueError:
+                continue
+
+    return _unique(valid_dates)
+
+
+def _extract_products(text):
+    """
+    Extract product names only when explicit labels or phrases exist.
+
+    This intentionally avoids guessing product names from arbitrary text.
+    """
+    products = []
+
+    for pattern in PRODUCT_PATTERNS:
+        for match in pattern.findall(text):
+            name = match.strip(" \t.,;:!?")
+
+            if name:
+                products.append(name)
+
+    return _unique(products)
+
+
+def extract_evidence(text, source="customer_message"):
+    """
+    Extract structured evidence from customer-provided text.
+
+    Product extraction uses explicit text patterns. It does not identify
+    products visually from images.
+    """
+
+    if not isinstance(text, str):
+        return {
+            "success": False,
+            "source": source,
+            "order_ids": [],
+            "dates": [],
+            "amounts": [],
+            "product_names": [],
+            "error_messages": [],
+            "missing_fields": [
+                "order_ids",
+                "dates",
+                "amounts",
+                "product_names",
+                "error_messages",
+            ],
+            "error": "Input text must be a string.",
+        }
+
+    order_ids = _unique(ORDER_PATTERN.findall(text))
+    dates = _extract_dates(text)
+    amounts = _unique(AMOUNT_PATTERN.findall(text))
+    product_names = _extract_products(text)
+
+    error_messages = []
+
+    for line in text.splitlines():
+        cleaned_line = line.strip()
+
+        if cleaned_line and ERROR_KEYWORDS.search(cleaned_line):
+            error_messages.append(cleaned_line)
+
+    error_messages = _unique(error_messages)
+
+    extracted_fields = {
+        "order_ids": order_ids,
+        "dates": dates,
+        "amounts": amounts,
+        "product_names": product_names,
+        "error_messages": error_messages,
+    }
+
+    missing_fields = [
+        field
+        for field, values in extracted_fields.items()
+        if not values
+    ]
+
+    return {
+        "success": True,
+        "source": source,
+        **extracted_fields,
+        "missing_fields": missing_fields,
+        "error": None,
+    }
+
+
+========== evidence_matcher.py ==========
+
+
+REQUIRED_FIELDS = (
+    "order_ids",
+    "dates",
+    "amounts",
+    "product_names",
+)
+
+
+def _normalize_values(values):
+    """Convert evidence values into a consistent comparison format."""
+
+    if values is None:
+        values = []
+    elif not isinstance(values, (list, tuple, set)):
+        values = [values]
+
+    normalized = {}
+
+    for value in values:
+        if value is None:
+            continue
+
+        cleaned = " ".join(str(value).split())
+
+        if cleaned:
+            normalized.setdefault(cleaned.casefold(), cleaned)
+
+    return normalized
+
+
+def compare_evidence(message_evidence, document_evidence):
+    """
+    Compare evidence from a customer message and a document.
+
+    Matching indicates agreement between extracted text only.
+    It does not verify document authenticity or factual correctness.
+    """
+
+    if not isinstance(message_evidence, dict):
+        raise TypeError("message_evidence must be a dictionary")
+
+    if not isinstance(document_evidence, dict):
+        raise TypeError("document_evidence must be a dictionary")
+
+    matches = {}
+    conflicts = {}
+    missing = {}
+
+    for field in REQUIRED_FIELDS:
+        message_values = _normalize_values(
+            message_evidence.get(field)
+        )
+        document_values = _normalize_values(
+            document_evidence.get(field)
+        )
+
+        common = set(message_values) & set(document_values)
+
+        if common:
+            matches[field] = [
+                message_values[value]
+                for value in sorted(common)
+            ]
+
+        if message_values and document_values:
+            message_only = set(message_values) - set(document_values)
+            document_only = set(document_values) - set(message_values)
+
+            if message_only or document_only:
+                conflicts[field] = {
+                    "message_values": list(message_values.values()),
+                    "document_values": list(document_values.values()),
+                }
+
+        if not message_values or not document_values:
+            missing[field] = {
+                "message_missing": not bool(message_values),
+                "document_missing": not bool(document_values),
+            }
+
+    if conflicts:
+        status = "conflict"
+    elif missing:
+        status = "partial_match" if matches else "insufficient_evidence"
+    elif len(matches) == len(REQUIRED_FIELDS):
+        status = "full_match"
+    elif matches:
+        status = "partial_match"
+    else:
+        status = "insufficient_evidence"
+
+    return {
+        "status": status,
+        "matches": matches,
+        "conflicts": conflicts,
+        "missing": missing,
+        "requires_clarification": bool(conflicts or missing),
+    }
+
+
+def match_evidence(message_evidence, document_evidence):
+    """Compatibility wrapper for existing code."""
+    return compare_evidence(message_evidence, document_evidence)
+
+
+========== file_retention.py ==========
+
+from pathlib import Path
+from datetime import datetime, timedelta, timezone
+
+
+UPLOAD_DIRECTORY = Path("storage/uploads")
+
+
+def delete_expired_files(retention_days=30, directory=None):
+    """
+    Delete files older than the configured retention period.
+
+    Args:
+        retention_days: Number of days files may be retained.
+        directory: Optional directory override for testing.
+
+    Returns:
+        A summary of deleted and failed deletions.
+    """
+
+    if retention_days < 0:
+        raise ValueError("retention_days cannot be negative.")
+
+    target_directory = (
+        Path(directory) if directory is not None else UPLOAD_DIRECTORY
+    )
+
+    if not target_directory.exists():
+        return {
+            "deleted": [],
+            "failed": [],
+            "message": "Upload directory does not exist.",
+        }
+
+    cutoff_time = datetime.now(timezone.utc) - timedelta(
+        days=retention_days
+    )
+
+    deleted = []
+    failed = []
+
+    for path in target_directory.iterdir():
+        if not path.is_file():
+            continue
+
+        try:
+            modified_time = datetime.fromtimestamp(
+                path.stat().st_mtime,
+                tz=timezone.utc,
+            )
+
+            if modified_time < cutoff_time:
+                path.unlink()
+                deleted.append(path.name)
+
+        except OSError:
+            failed.append(path.name)
+
+    return {
+        "deleted": deleted,
+        "failed": failed,
+        "message": "Retention cleanup completed.",
+    }
+
+
+========== file_validator.py ==========
+
+from pathlib import Path
+
+from PIL import Image, UnidentifiedImageError
+from pypdf import PdfReader
+
+
+ALLOWED_EXTENSIONS = {".png", ".jpg", ".jpeg", ".webp", ".pdf"}
+
+MAX_FILE_SIZE = 10 * 1024 * 1024  # 10 MB
+MAX_IMAGE_DIMENSION = 8000
+MAX_IMAGE_PIXELS = 25_000_000
+MAX_PDF_PAGES = 100
+
+ALLOWED_IMAGE_FORMATS = {
+    ".png": {"PNG"},
+    ".jpg": {"JPEG"},
+    ".jpeg": {"JPEG"},
+    ".webp": {"WEBP"},
+}
+
+
+def _invalid(filename, error):
+    """Return a consistent validation failure result."""
+    return {
+        "valid": False,
+        "filename": filename,
+        "error": error,
+    }
+
+
+def validate_file(file_path):
+    """
+    Validate a customer-support image or PDF before processing.
+
+    This is a basic validation layer, not a malware scanner.
+    """
+
+    try:
+        path = Path(file_path)
+
+        if not path.is_file():
+            return _invalid(path.name, "File does not exist.")
+
+        extension = path.suffix.lower()
+
+        if extension not in ALLOWED_EXTENSIONS:
+            return _invalid(
+                path.name,
+                "Unsupported file extension.",
+            )
+
+        file_size = path.stat().st_size
+
+        if file_size == 0:
+            return _invalid(path.name, "File is empty.")
+
+        if file_size > MAX_FILE_SIZE:
+            return _invalid(
+                path.name,
+                "File exceeds the 10 MB size limit.",
+            )
+
+        if extension == ".pdf":
+            return _validate_pdf(path, file_size)
+
+        return _validate_image(path, file_size, extension)
+
+    except (OSError, ValueError):
+        return _invalid(
+            Path(file_path).name,
+            "File could not be accessed or validated.",
+        )
+
+
+def _validate_image(path, file_size, extension):
+    """Validate image format, integrity, and dimensions."""
+
+    try:
+        with Image.open(path) as image:
+            image_format = image.format
+            width, height = image.size
+
+            if image_format not in ALLOWED_IMAGE_FORMATS[extension]:
+                return _invalid(
+                    path.name,
+                    "File extension does not match its image format.",
+                )
+
+            if width <= 0 or height <= 0:
+                return _invalid(
+                    path.name,
+                    "Image dimensions are invalid.",
+                )
+
+            if (
+                width > MAX_IMAGE_DIMENSION
+                or height > MAX_IMAGE_DIMENSION
+            ):
+                return _invalid(
+                    path.name,
+                    "Image dimensions exceed the allowed limit.",
+                )
+
+            if width * height > MAX_IMAGE_PIXELS:
+                return _invalid(
+                    path.name,
+                    "Image contains too many pixels.",
+                )
+
+            image.verify()
+
+        return {
+            "valid": True,
+            "filename": path.name,
+            "size_bytes": file_size,
+            "error": None,
+        }
+
+    except (
+        UnidentifiedImageError,
+        OSError,
+        ValueError,
+        Image.DecompressionBombError,
+        Image.DecompressionBombWarning,
+    ):
+        return _invalid(
+            path.name,
+            "Image is invalid, corrupted, or unsafe to process.",
+        )
+
+
+def _validate_pdf(path, file_size):
+    """Validate PDF signature, readability, and page count."""
+
+    try:
+        with path.open("rb") as file:
+            if file.read(5) != b"%PDF-":
+                return _invalid(
+                    path.name,
+                    "File does not have a valid PDF header.",
+                )
+
+        reader = PdfReader(str(path), strict=True)
+
+        if reader.is_encrypted:
+            return _invalid(
+                path.name,
+                "Encrypted PDFs are not supported.",
+            )
+
+        page_count = len(reader.pages)
+
+        if page_count == 0:
+            return _invalid(
+                path.name,
+                "PDF does not contain any pages.",
+            )
+
+        if page_count > MAX_PDF_PAGES:
+            return _invalid(
+                path.name,
+                "PDF exceeds the 100-page limit.",
+            )
+
+        return {
+            "valid": True,
+            "filename": path.name,
+            "size_bytes": file_size,
+            "error": None,
+        }
+
+    except Exception:
+        return _invalid(
+            path.name,
+            "PDF is invalid, corrupted, or unreadable.",
+        )
+
+
+========== image_processor.py ==========
+
+from pathlib import Path
+
+from .ocr_engine import extract_text_from_image
+
+
+def process_image(image_path):
+    """
+    Process a customer screenshot or product image.
+
+    Returns OCR text and basic image metadata.
+    """
+    path = Path(image_path)
+
+    try:
+        from PIL import Image
+
+        if not path.is_file():
+            return {
+                "success": False,
+                "error": f"Image file not found: {path}",
+            }
+
+        # Verify that the image is valid.
+        with Image.open(path) as image:
+            image.verify()
+
+        # Read image metadata.
+        with Image.open(path) as image:
+            width, height = image.size
+            image_format = image.format
+
+        # Your OCR engine returns a string, not a dictionary.
+        extracted_text = extract_text_from_image(str(path))
+
+        return {
+            "success": True,
+            "filename": path.name,
+            "width": width,
+            "height": height,
+            "format": image_format,
+            "extracted_text": extracted_text,
+            "error": None,
+        }
+
+    except ImportError:
+        return {
+            "success": False,
+            "error": "Pillow is not installed. Run pip install Pillow.",
+        }
+
+    except Exception as exc:
+        return {
+            "success": False,
+            "error": f"Unable to process the image: {exc}",
+        }
+
+
+========== ocr_engine.py ==========
+
+from pathlib import Path
+import pytesseract
+from PIL import Image
+
+# Tesseract installation path on Windows
+TESSERACT_PATH = Path(
+    r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+)
+
+if TESSERACT_PATH.exists():
+    pytesseract.pytesseract.tesseract_cmd = str(TESSERACT_PATH)
+
+
+def extract_text_from_image(image_path: str) -> str:
+    """Extract text from an image using Tesseract OCR."""
+    path = Path(image_path)
+
+    if not path.is_file():
+        raise FileNotFoundError(f"Image not found: {path}")
+
+    try:
+        with Image.open(path) as image:
+            return pytesseract.image_to_string(image).strip()
+    except pytesseract.TesseractNotFoundError as exc:
+        raise RuntimeError(
+            "Tesseract OCR is not installed or its path is incorrect."
+        ) from exc
+    except Exception as exc:
+        raise RuntimeError(f"OCR processing failed: {exc}") from exc
+
+
+========== pdf_processor.py ==========
+
+from pathlib import Path
+from io import BytesIO
+
+from pypdf import PdfReader
+from PIL import Image, UnidentifiedImageError
+import pytesseract
+import os
+
+TESSERACT_PATH = r"C:\Program Files\Tesseract-OCR\tesseract.exe"
+
+if os.path.isfile(TESSERACT_PATH):
+    pytesseract.pytesseract.tesseract_cmd = TESSERACT_PATH
+
+
+# A page with fewer characters than this may need OCR.
+MIN_TEXT_CHARACTERS = 20
+
+# Basic resource limits for PDF processing.
+MAX_PDF_SIZE = 10 * 1024 * 1024  # 10 MB
+MAX_PDF_PAGES = 100
+MAX_RENDER_DIMENSION = 2500
+
+
+def process_pdf(pdf_path):
+    """
+    Extract text and metadata from a PDF.
+
+    Uses regular text extraction first, then attempts OCR for pages
+    with little or no selectable text.
+
+    Note:
+        Scanned-page OCR requires the optional PyMuPDF package.
+        If it is unavailable, processing continues with selectable text
+        and reports that OCR could not be performed.
+    """
+
+    path = Path(pdf_path)
+
+    if not path.is_file():
+        return _failure(path.name, f"PDF file not found: {path}")
+
+    if path.suffix.lower() != ".pdf":
+        return _failure(
+            path.name,
+            "Invalid file type. Please provide a PDF file.",
+        )
+
+    try:
+        file_size = path.stat().st_size
+
+        if file_size == 0:
+            return _failure(path.name, "The PDF file is empty.")
+
+        if file_size > MAX_PDF_SIZE:
+            return _failure(
+                path.name,
+                "PDF exceeds the 10 MB size limit.",
+            )
+
+        reader = PdfReader(str(path), strict=True)
+
+        if reader.is_encrypted:
+            return _failure(
+                path.name,
+                "The PDF is encrypted and requires authorization.",
+            )
+
+        page_count = len(reader.pages)
+
+        if page_count == 0:
+            return _failure(
+                path.name,
+                "The PDF does not contain any pages.",
+            )
+
+        if page_count > MAX_PDF_PAGES:
+            return _failure(
+                path.name,
+                "PDF exceeds the 100-page limit.",
+            )
+
+        metadata = _read_metadata(reader)
+        extracted_pages = []
+        warnings = []
+
+        # Import the renderer only when OCR may be necessary.
+        renderer = None
+
+        for page_number, page in enumerate(reader.pages, start=1):
+            page_text = (page.extract_text() or "").strip()
+            extraction_method = "text"
+
+            if len(page_text) < MIN_TEXT_CHARACTERS:
+                if renderer is None:
+                    try:
+                        import pymupdf  # PyMuPDF
+                        renderer = pymupdf
+                    except ImportError:
+                        renderer = False
+
+                if renderer:
+                    try:
+                        page_text = _ocr_page(
+                            renderer,
+                            path,
+                            page_number - 1,
+                        )
+                        extraction_method = (
+                            "ocr" if page_text else "text"
+                        )
+                    except Exception as exc:
+                        warnings.append(
+                            f"OCR failed on page {page_number}: "
+                            f"{type(exc).__name__}:{exc}"
+                        )
+
+                else:
+                    warnings.append(
+                        "Scanned-page OCR requires PyMuPDF; "
+                        "install it with: python -m pip install pymupdf"
+                    )
+
+            extracted_pages.append(
+                f"--- Page {page_number} ({extraction_method}) ---\n"
+                f"{page_text}"
+            )
+
+        return {
+            "success": True,
+            "filename": path.name,
+            "page_count": page_count,
+            "metadata": metadata,
+            "extracted_text": "\n\n".join(extracted_pages).strip(),
+            "error": "; ".join(dict.fromkeys(warnings)) or None,
+        }
+
+    except Exception as exc:
+        return _failure(
+            path.name,
+            f"Unable to process PDF: {type(exc).__name__}",
+        )
+
+
+def _read_metadata(reader):
+    """Read common PDF metadata fields safely."""
+
+    pdf_metadata = reader.metadata
+
+    return {
+        "title": pdf_metadata.title if pdf_metadata else None,
+        "author": pdf_metadata.author if pdf_metadata else None,
+        "subject": pdf_metadata.subject if pdf_metadata else None,
+        "creator": pdf_metadata.creator if pdf_metadata else None,
+    }
+
+
+def _ocr_page(renderer, pdf_path, page_index):
+    """Render one PDF page and run Tesseract OCR on the image."""
+
+    with renderer.open(str(pdf_path)) as document:
+        page = document.load_page(page_index)
+
+        # Limit rendering scale to reduce memory consumption.
+        width = page.rect.width
+        height = page.rect.height
+
+        if width <= 0 or height <= 0:
+            return ""
+
+        scale = min(
+            2.0,
+            MAX_RENDER_DIMENSION / width,
+            MAX_RENDER_DIMENSION / height,
+        )
+
+        pixmap = page.get_pixmap(
+            matrix=renderer.Matrix(scale, scale),
+            alpha=False,
+        )
+
+        image = Image.open(BytesIO(pixmap.tobytes("png")))
+
+        try:
+            return pytesseract.image_to_string(image).strip()
+        finally:
+            image.close()
+
+
+def _failure(filename, message):
+    """Return a consistent PDF processing failure result."""
+
+    return {
+        "success": False,
+        "filename": filename,
+        "page_count": 0,
+        "metadata": {},
+        "extracted_text": "",
+        "error": message,
+    }
+
+
+========== upload_manager.py ==========
+
+from pathlib import Path
+from uuid import uuid4
+
+from .file_validator import validate_file
+
+
+UPLOAD_DIRECTORY = Path("storage/uploads")
+
+
+def save_upload(source_path):
+    """
+    Validate and save a customer-support file.
+
+    Returns a dictionary containing the upload status and saved path.
+    """
+
+    source = Path(source_path)
+
+    # Validate the file before saving it.
+    validation = validate_file(source)
+
+    if not validation["valid"]:
+        return {
+            "success": False,
+            "filename": source.name,
+            "saved_path": None,
+            "error": validation["error"],
+        }
+
+    try:
+        UPLOAD_DIRECTORY.mkdir(parents=True, exist_ok=True)
+
+        # Generate a unique filename to avoid overwriting another upload.
+        unique_name = f"{uuid4().hex}{source.suffix.lower()}"
+        destination = UPLOAD_DIRECTORY / unique_name
+
+        # Copy the file in binary mode.
+        with source.open("rb") as source_file:
+            with destination.open("xb") as destination_file:
+                while True:
+                    chunk = source_file.read(64 * 1024)
+
+                    if not chunk:
+                        break
+
+                    destination_file.write(chunk)
+
+        return {
+            "success": True,
+            "filename": source.name,
+            "saved_path": str(destination),
+            "error": None,
+        }
+
+    except OSError:
+        return {
+            "success": False,
+            "filename": source.name,
+            "saved_path": None,
+            "error": "Unable to save the uploaded file.",
+        }
+
+
+========== __init__.py ==========
+
+"""
+Task 2: Multimodal Customer Support.
+
+Handles file uploads, file validation, OCR, image and PDF processing,
+evidence extraction, evidence matching, background processing,
+and file retention.
+"""
+
+from .file_validator import validate_file
+from .evidence_extractor import extract_evidence
+from .evidence_matcher import compare_evidence
+
+__all__ = [
+    "validate_file",
+    "extract_evidence",
+    "compare_evidence",
+]

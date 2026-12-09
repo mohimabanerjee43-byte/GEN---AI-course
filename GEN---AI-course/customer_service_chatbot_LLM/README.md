@@ -1,66 +1,144 @@
 
-# Generatve AI Q&A: Question and Answer System Based on Google Palm LLM and Langchain for E-learning company  
+AI-Powered Customer Service Chatbot
 
-This is an end to end LLM project based on Google Palm and Langchain. We are building a Q&A system for an e-learning company called Nullclass.Nullclass sells data related courses and virtual internships. They have thousands of learners who uses discord server or email to ask questions. This system will provide a streamlit based user interface for students where they can ask questions and get answers. 
+An end-to-end customer service chatbot developed using Python, Streamlit, LangChain, FAISS and Generative AI technologies.
 
+The application helps users find course information, ask questions, upload supporting documents, create support tickets and interact in multiple languages.
 
-## Project Highlights
+Features
 
-- Use a real CSV file of FAQs that Nullclass company is using right now. 
-- Their human staff will use this file to assist their course learners.
-- We will build an LLM based question and answer system that can reduce the workload of their human staff.
-- Students should be able to use this system to ask questions directly and get answers within seconds
+- FAQ-based question answering using the company-provided dataset.
+- Knowledge-base document processing and maintenance.
+- Multimodal support using OCR and PDF text extraction.
+- Customer support ticket creation, validation, prioritization and escalation.
+- Retrieval-Augmented Generation (RAG) knowledge assistant with citations.
+- Sentiment analysis, confidence scoring and risk detection.
+- Multilingual language detection and translation.
+- Sensitive information masking and session management.
+- Streamlit-based user interface.
 
+Six Internship Tasks
 
+Task 1: Knowledge Pipeline
 
-## Installation
+Document scanning, validation, duplicate detection, versioning, quality evaluation, retry planning, maintenance windows and rollback management.
 
-1.Clone this repository to your local machine using:
+Task 2: Multimodal Support
 
-```bash
-  git clone https://github.com/aslin72/customer_service_chatbot_LLM.git
-```
-2.Navigate to the project directory:
+Image and PDF validation, OCR, document processing, evidence extraction and comparison, upload management and background processing.
 
-```bash
-  cd customer_service_chatbot_LLM
-```
-3. Install the required dependencies using pip:
+Task 3: Ticket Management
 
-```bash
-  pip install -r requirements.txt
-```
-4.Acquire an api key through makersuite.google.com and put it in .env file
+Ticket extraction and validation, priority calculation, duplicate detection, support-agent routing, SLA monitoring and escalation.
 
-```bash
-  GOOGLE_API_KEY="your_api_key_here"
-```
-## Usage
+Task 4: RAG Knowledge Assistant
 
-1. Run the Streamlit app by executing:
-```bash
-streamlit run main.py
+Document loading, chunking, embeddings, vector search, access filtering, metadata management, grounding checks and citation generation.
 
-```
+Task 5: Sentiment and Risk Analysis
 
-2.The web app will open in your browser.
+Language detection, sentiment analysis, frustration and urgency detection, confidence scoring, risk detection and escalation rules.
 
-- To create a knowledebase of FAQs, click on Create Knolwedge Base button. It will take some time before knowledgebase is created so please wait.
+Task 6: Multilingual Support
 
-- Once knowledge base is created you will see a directory called faiss_index in your current folder
+Language detection, mixed-language handling, translation, conversation context, session management, authentication, authorization and data masking.
 
-- Now you are ready to ask questions. Type your question in Question box and hit Enter
+Technologies Used
 
-## Sample Questions
-  - Do you guys provide internship and also do you offer EMI payments?
-  - Do you have javascript course?
-  - Should I learn power bi or tableau?
-  - I've a MAC computer. Can I use powerbi on it?
-  - I don't see power pivot. how can I enable it?
+- Python 3.11
+- Streamlit
+- LangChain
+- FAISS
+- Hugging Face
+- Sentence Transformers
+- Google Generative AI
+- Pytest
+- OCR and PDF processing libraries
 
-## Project Structure
+Project Structure
 
-- main.py: The main Streamlit application script.
-- langchain_helper.py: This has all the langchain code
-- requirements.txt: A list of required Python packages for the project.
-- .env: Configuration file for storing your Google API key.
+customer_service_chatbot_LLM/
+├── dataset/
+│   └── dataset.csv
+├── src/
+│   ├── config/
+│   ├── integration/
+│   ├── storage/
+│   ├── task1_knowledge_pipeline/
+│   ├── task2_multimodal_support/
+│   ├── task3_ticket_management/
+│   ├── task4_rag_knowledge_assistant/
+│   ├── task5_sentiment_analysis/
+│   ├── task6_multilingual_support/
+│   ├── tests/
+│   ├── langchain_helper.py
+│   └── main.py
+├── .env.example
+├── .gitignore
+├── README.md
+└── requirements.txt
+
+Installation
+
+1. Install Python 3.11.
+
+2. Open the project directory in VS Code.
+
+3. Create and activate a virtual environment:
+
+python -m venv venv
+.\venv\Scripts\Activate.ps1
+
+4. Install the required dependencies:
+
+python -m pip install -r requirements.txt
+
+5. Create a ".env" file in the project root and configure your required API key:
+
+GOOGLE_API_KEY=your_google_api_key_here
+
+Replace the placeholder with your valid API key. Never commit your ".env" file.
+
+Run the Application
+
+From the project root, activate the virtual environment and execute:
+
+python -m streamlit run src/main.py
+
+The Streamlit application will open in your browser.
+
+Run Tests
+
+Execute the complete automated test suite:
+
+python -m pytest -v
+
+Latest Test Results
+
+The latest recorded full test run reported:
+
+- Total tests: 180
+- Passed: 180
+- Failed: 0
+- Warnings: 1
+
+Supported Languages
+
+- English
+- Hindi
+- Bengali
+- Tamil
+- Telugu
+
+Data and Security
+
+- The company-provided FAQ dataset is maintained in "dataset/dataset.csv".
+- API credentials and environment-specific files must remain private.
+- The ".env" file must not be committed to version control.
+- The ".env.example" file contains placeholder configuration only.
+
+Project Status
+
+Developed as an internship training project integrating six customer service and Generative AI tasks.
+
+Automated test success does not by itself establish production readiness. Deployment requires appropriate configuration, security review and operational monitoring.

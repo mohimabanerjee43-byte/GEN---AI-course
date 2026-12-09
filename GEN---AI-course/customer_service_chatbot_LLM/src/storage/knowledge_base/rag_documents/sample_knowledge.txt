@@ -1,0 +1,8 @@
+Elevence Skills provides training in data science,
+artificial intelligence, and machine learning.
+
+Students can learn Python programming, data analysis,
+machine learning algorithms, and chatbot development.
+
+Customer support can help users with course-related
+questions and technical issues.
