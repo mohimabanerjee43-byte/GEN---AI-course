@@ -1,18 +1,18 @@
-from src.task5_sentiment_analysis.sentiment_classifier import (
+from task5_sentiment_analysis.sentiment_classifier import (
     SentimentClassifier
 )
-from src.task5_sentiment_analysis.risk_detector import RiskDetector
-from src.task5_sentiment_analysis.confidence_scorer import (
+from task5_sentiment_analysis.risk_detector import RiskDetector
+from task5_sentiment_analysis.confidence_scorer import (
     ConfidenceScorer
 )
 
-from src.task6_multilingual_support.language_router import LanguageRouter
-from src.task6_multilingual_support.mixed_language_handler import (
+from task6_multilingual_support.language_router import LanguageRouter
+from task6_multilingual_support.mixed_language_handler import (
     MixedLanguageHandler
 )
-from src.task6_multilingual_support.security.data_masking import DataMasker
-from src.task6_multilingual_support.translation_service import TranslationService
-from src.task6_multilingual_support.local_translation_provider import (
+from task6_multilingual_support.security.data_masking import DataMasker
+from task6_multilingual_support.translation_service import TranslationService
+from task6_multilingual_support.local_translation_provider import (
     LocalMarianTranslationProvider
 )
 
