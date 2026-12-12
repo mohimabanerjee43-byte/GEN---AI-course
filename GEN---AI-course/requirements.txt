@@ -13,3 +13,4 @@ google-generativeai==0.8.5
 anyio==3.7.1
 numpy==1.26.4
 pyarrow==14.0.2
+-r customer_service_chatbot_LLM/requirements.txt
